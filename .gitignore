@@ -1,0 +1,9 @@
+# Large rasters and openEO job folders: regenerate with the notebook
+outputs/*.tif
+outputs/_job_*/
+# Keep the figures for the README
+!outputs/figures/
+
+__pycache__/
+.ipynb_checkpoints/
+.pytest_cache/
