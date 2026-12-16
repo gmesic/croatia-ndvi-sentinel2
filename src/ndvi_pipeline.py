@@ -1,0 +1,360 @@
+"""Median NDVI compositing with Sentinel-2 L2A on openEO, plus local analysis helpers.
+
+The module has two halves:
+
+* **openEO process graph builders** (``build_*``): these only describe the
+  computation. Nothing runs until a batch job is started, and all the heavy
+  lifting (reading scenes, masking, compositing) happens on the Copernicus
+  Data Space Ecosystem back-end.
+* **Local analysis helpers** (``read_*``, ``summarise_*``, ``plot_*``): these work
+  on the downloaded GeoTIFFs with rasterio and numpy and have no openEO
+  dependency, so they can be unit tested offline.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+
+BACKEND_URL = "openeo.dataspace.copernicus.eu"
+S2_COLLECTION = "SENTINEL2_L2A"
+WORLDCOVER_COLLECTION = "ESA_WORLDCOVER_10M_2021_V2"
+
+#: ESA WorldCover v200 class codes and names.
+WORLDCOVER_CLASSES: dict[int, str] = {
+    10: "Tree cover",
+    20: "Shrubland",
+    30: "Grassland",
+    40: "Cropland",
+    50: "Built-up",
+    60: "Bare / sparse vegetation",
+    70: "Snow and ice",
+    80: "Permanent water",
+    90: "Herbaceous wetland",
+    95: "Mangroves",
+    100: "Moss and lichen",
+}
+
+
+@dataclass(frozen=True)
+class CompositeConfig:
+    """Parameters of one median NDVI composite."""
+
+    start: str  # inclusive, ISO date
+    end: str  # exclusive, ISO date (openEO convention)
+    max_cloud_cover: int = 80  # scene-level pre-filter, in percent
+    label: str = "composite"
+
+
+# ---------------------------------------------------------------------------
+# Area of interest
+# ---------------------------------------------------------------------------
+
+
+def load_aoi(path: str | Path) -> dict:
+    """Return the first feature's geometry of a GeoJSON file as a GeoJSON dict.
+
+    The file must be in WGS84 (EPSG:4326 / CRS84), which is what openEO expects
+    for ``mask_polygon`` and what QGIS writes for GeoJSON by default.
+    """
+    with open(path, encoding="utf-8") as f:
+        gj = json.load(f)
+    if gj.get("type") == "FeatureCollection":
+        if not gj.get("features"):
+            raise ValueError(f"{path} has no features")
+        return gj["features"][0]["geometry"]
+    if gj.get("type") == "Feature":
+        return gj["geometry"]
+    return gj  # bare geometry
+
+
+def bbox_extent(geometry: dict) -> dict:
+    """openEO ``spatial_extent`` dict for the bounding box of a GeoJSON geometry."""
+    from shapely.geometry import shape
+
+    west, south, east, north = shape(geometry).bounds
+    return {"west": west, "south": south, "east": east, "north": north, "crs": "EPSG:4326"}
+
+
+# ---------------------------------------------------------------------------
+# openEO process graph builders
+# ---------------------------------------------------------------------------
+
+
+def connect(url: str = BACKEND_URL):
+    """Connect and authenticate to openEO (OIDC device flow on first use)."""
+    import openeo
+
+    return openeo.connect(url).authenticate_oidc()
+
+
+def build_masked_ndvi(connection, geometry: dict, cfg: CompositeConfig):
+    """Cloud-masked NDVI time series (dimensions t, y, x), clipped to ``geometry``.
+
+    Steps:
+    1. Load Sentinel-2 L2A red (B04) and NIR (B08) at 10 m for the AOI bbox,
+       skipping scenes above ``cfg.max_cloud_cover`` percent cloud.
+    2. Load the Scene Classification Layer (SCL) separately and turn it into a
+       mask with ``to_scl_dilation_mask``. This marks cloud, cloud shadow and
+       cirrus, and dilates them so that the hazy edges around clouds are
+       removed too. A plain SCL class filter leaves those edges in.
+    3. Apply the mask, compute NDVI = (NIR - Red) / (NIR + Red).
+    4. Clip to the AOI polygon, not just its bounding box.
+    """
+    extent = bbox_extent(geometry)
+    temporal = [cfg.start, cfg.end]
+
+    s2 = connection.load_collection(
+        S2_COLLECTION,
+        spatial_extent=extent,
+        temporal_extent=temporal,
+        bands=["B04", "B08"],
+        max_cloud_cover=cfg.max_cloud_cover,
+    )
+    scl = connection.load_collection(
+        S2_COLLECTION,
+        spatial_extent=extent,
+        temporal_extent=temporal,
+        bands=["SCL"],
+        max_cloud_cover=cfg.max_cloud_cover,
+    )
+    cloud_mask = scl.process("to_scl_dilation_mask", data=scl)
+
+    s2_masked = s2.mask(cloud_mask)
+    red = s2_masked.band("B04")
+    nir = s2_masked.band("B08")
+    ndvi = (nir - red) / (nir + red)
+    return ndvi.mask_polygon(geometry)
+
+
+def build_median_ndvi(ndvi_series):
+    """Per-pixel temporal median of an NDVI time series.
+
+    The median is robust to the residual clouds and shadows that slip through
+    the mask, which would drag a mean down.
+    """
+    return ndvi_series.reduce_dimension(dimension="t", reducer="median")
+
+
+def build_valid_count(ndvi_series):
+    """Number of cloud-free observations per pixel (a quality layer for the median)."""
+    return ndvi_series.reduce_dimension(dimension="t", reducer="count")
+
+
+def build_worldcover(connection, geometry: dict):
+    """ESA WorldCover 2021 land cover for the AOI, as a single 2-D layer."""
+    wc = connection.load_collection(
+        WORLDCOVER_COLLECTION,
+        spatial_extent=bbox_extent(geometry),
+        bands=["MAP"],
+    )
+    return wc.reduce_dimension(dimension="t", reducer="max").mask_polygon(geometry)
+
+
+def run_job(cube, out_dir: str | Path, title: str, filename: str) -> Path:
+    """Run ``cube`` as a batch job, download the GeoTIFF and return its path.
+
+    Re-running is cheap: if the file already exists the job is skipped.
+    """
+    out_dir = Path(out_dir)
+    target = out_dir / filename
+    if target.exists():
+        print(f"{target} exists, skipping job '{title}'")
+        return target
+
+    job = cube.create_job(out_format="GTiff", title=title)
+    job.start_and_wait()
+    job_dir = out_dir / f"_job_{job.job_id}"
+    job.get_results().download_files(job_dir)
+
+    tifs = sorted(job_dir.glob("*.tif"))
+    if len(tifs) != 1:
+        raise RuntimeError(f"Expected one GeoTIFF from job {job.job_id}, got {tifs}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tifs[0].rename(target)
+    return target
+
+
+# ---------------------------------------------------------------------------
+# Local analysis (no openEO needed)
+# ---------------------------------------------------------------------------
+
+
+def read_raster(path: str | Path, max_size: int | None = None):
+    """Read band 1 of a GeoTIFF as a float array with NaN for no-data.
+
+    ``max_size`` downsamples on read (decimated read) so that a large
+    composite can be plotted without loading every pixel.
+    Returns ``(array, profile)``.
+    """
+    import rasterio
+
+    with rasterio.open(path) as src:
+        if max_size and max(src.height, src.width) > max_size:
+            scale = max_size / max(src.height, src.width)
+            shape = (max(1, int(src.height * scale)), max(1, int(src.width * scale)))
+            arr = src.read(1, out_shape=shape, masked=True)
+        else:
+            arr = src.read(1, masked=True)
+        profile = src.profile
+    return arr.astype("float32").filled(np.nan), profile
+
+
+def align_to(src_path: str | Path, ref_path: str | Path) -> np.ndarray:
+    """Reproject a categorical raster onto the grid of ``ref_path`` (nearest neighbour).
+
+    Used to put WorldCover on exactly the same pixels as the NDVI composite,
+    whatever CRS or grid the back-end returned for each.
+    """
+    import rasterio
+    from rasterio.warp import Resampling, reproject
+
+    with rasterio.open(ref_path) as ref, rasterio.open(src_path) as src:
+        out = np.zeros((ref.height, ref.width), dtype=src.dtypes[0])
+        reproject(
+            source=rasterio.band(src, 1),
+            destination=out,
+            src_transform=src.transform,
+            src_crs=src.crs,
+            dst_transform=ref.transform,
+            dst_crs=ref.crs,
+            resampling=Resampling.nearest,
+            src_nodata=src.nodata,
+            dst_nodata=0,
+        )
+    return out
+
+
+def pixel_area_m2(profile: dict) -> float:
+    """Area of one pixel in m², from a rasterio profile in a projected CRS."""
+    crs = profile.get("crs")
+    if crs is None or crs.is_geographic:
+        raise ValueError(f"pixel area needs a projected CRS, got {crs}")
+    t = profile["transform"]
+    return abs(t.a * t.e)
+
+
+def sanity_check_ndvi(ndvi: np.ndarray) -> dict:
+    """Basic plausibility checks; raises if the composite is clearly wrong."""
+    valid = ndvi[np.isfinite(ndvi)]
+    if valid.size == 0:
+        raise ValueError("NDVI raster has no valid pixels")
+    report = {
+        "valid_pixels": int(valid.size),
+        "valid_fraction": float(valid.size / ndvi.size),
+        "min": float(valid.min()),
+        "max": float(valid.max()),
+        "mean": float(valid.mean()),
+        "median": float(np.median(valid)),
+    }
+    if report["min"] < -1.0001 or report["max"] > 1.0001:
+        raise ValueError(f"NDVI outside [-1, 1]: {report}")
+    return report
+
+
+def summarise_by_class(
+    ndvi: np.ndarray,
+    classes: np.ndarray,
+    names: dict[int, str] = WORLDCOVER_CLASSES,
+    min_pixels: int = 100,
+    pixel_area_m2: float = 100.0,
+) -> list[dict]:
+    """NDVI statistics per land-cover class, largest class first.
+
+    ``pixel_area_m2`` defaults to 10 m x 10 m Sentinel-2 pixels.
+    Classes with fewer than ``min_pixels`` valid pixels are dropped.
+    """
+    if ndvi.shape != classes.shape:
+        raise ValueError(f"shape mismatch: ndvi {ndvi.shape} vs classes {classes.shape}")
+    rows = []
+    finite = np.isfinite(ndvi)
+    for code in np.unique(classes):
+        if code == 0:
+            continue
+        sel = finite & (classes == code)
+        n = int(sel.sum())
+        if n < min_pixels:
+            continue
+        v = ndvi[sel]
+        rows.append(
+            {
+                "code": int(code),
+                "class": names.get(int(code), f"class {code}"),
+                "pixels": n,
+                "area_km2": n * pixel_area_m2 / 1e6,
+                "ndvi_mean": float(v.mean()),
+                "ndvi_median": float(np.median(v)),
+                "ndvi_p10": float(np.percentile(v, 10)),
+                "ndvi_p90": float(np.percentile(v, 90)),
+            }
+        )
+    if not rows:
+        raise ValueError("no class has enough valid pixels; do the rasters overlap?")
+    return sorted(rows, key=lambda r: r["pixels"], reverse=True)
+
+
+def ndvi_change(new: np.ndarray, old: np.ndarray, threshold: float = 0.1) -> dict:
+    """Difference map ``new - old`` and the share of pixels that gained or lost NDVI."""
+    if new.shape != old.shape:
+        raise ValueError(f"shape mismatch: {new.shape} vs {old.shape}")
+    diff = new - old
+    valid = np.isfinite(diff)
+    n = int(valid.sum())
+    if n == 0:
+        raise ValueError("no overlapping valid pixels")
+    return {
+        "diff": diff,
+        "valid_pixels": n,
+        "mean_change": float(np.nanmean(diff)),
+        "share_gain": float((diff[valid] > threshold).sum() / n),
+        "share_loss": float((diff[valid] < -threshold).sum() / n),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Plotting
+# ---------------------------------------------------------------------------
+
+
+def plot_ndvi_map(ndvi: np.ndarray, title: str, ax=None, extent=None):
+    """NDVI map with a fixed -0.2..0.9 colour range, so composites are comparable."""
+    import matplotlib.pyplot as plt
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=(12, 4.5))
+    im = ax.imshow(ndvi, cmap="RdYlGn", vmin=-0.2, vmax=0.9, extent=extent, interpolation="nearest")
+    ax.set_title(title)
+    ax.set_xlabel("Easting (m)" if extent else "")
+    ax.set_ylabel("Northing (m)" if extent else "")
+    plt.colorbar(im, ax=ax, label="NDVI", shrink=0.8)
+    return ax
+
+
+def plot_histogram(ndvi: np.ndarray, title: str, ax=None, label: str | None = None):
+    """Distribution of valid NDVI values."""
+    import matplotlib.pyplot as plt
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 4))
+    v = ndvi[np.isfinite(ndvi)]
+    ax.hist(v, bins=120, range=(-0.3, 1.0), histtype="step", linewidth=1.5, label=label)
+    ax.set_xlabel("NDVI")
+    ax.set_ylabel("Pixel count")
+    ax.set_title(title)
+    return ax
+
+
+def raster_extent(profile: dict) -> tuple[float, float, float, float]:
+    """matplotlib ``extent`` (left, right, bottom, top) of a raster, valid for decimated reads too."""
+    t = profile["transform"]
+    left, top = t.c, t.f
+    right = left + t.a * profile["width"]
+    bottom = top + t.e * profile["height"]
+    return (left, right, bottom, top)
