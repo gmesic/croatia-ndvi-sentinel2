@@ -4,6 +4,14 @@ A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median N
 
 ![Median NDVI map](outputs/figures/ndvi_median_map.png)
 
+## In plain English
+
+Healthy plants reflect a lot of near-infrared light and absorb red light. Satellites can measure both, and a simple formula turns the two into one number called **NDVI**: close to 0 means bare ground, roughly 0.6 to 0.9 means dense, healthy vegetation.
+
+A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of northern Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the very dry summer of 2022.
+
+The heavy work runs on the Copernicus servers, so no large satellite files are downloaded unnecessarily.
+
 ## Questions
 
 1. How green was the study area in the 2025 growing season (April to September)?
@@ -76,6 +84,18 @@ Run the tests (no account needed):
 pip install -r requirements-dev.txt
 pytest
 ```
+
+## Use it for your own area
+
+1. **Draw your area.** In a free tool such as [geojson.io](https://geojson.io) or QGIS, draw a polygon and save it as GeoJSON. Replace `data/study_area.geojson` with it. It must use ordinary latitude/longitude (WGS84), which is the default in both tools, and it should contain a single feature.
+2. **Pick your dates.** In the notebook's **Parameters** cell, change `start` and `end`. Choose the months when plants are growing: for example April to September in Central Europe, but the rainy season in the tropics.
+3. **Run all cells.** You need a free Copernicus Data Space account. Everything else follows from your polygon.
+
+Good to know:
+- Sentinel-2 data is available from 2017 onwards, so comparison years must be after that.
+- Keep the area to a few thousand km² to start. Larger areas need more processing time, and the free account has a monthly processing allowance.
+- The land-cover step uses ESA WorldCover, which is global, so it works anywhere.
+- Very cloudy regions need a longer date range to get enough clear views. The observation-count map shows if you have too few.
 
 ## Limitations
 
