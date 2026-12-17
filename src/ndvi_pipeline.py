@@ -380,13 +380,59 @@ def ndvi_change(new: np.ndarray, old: np.ndarray, threshold: float = 0.1) -> dic
 # ---------------------------------------------------------------------------
 
 
+def aoi_rings(geometry: dict, crs) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Outer rings of a WGS84 GeoJSON polygon, projected to ``crs`` (metres)."""
+    from pyproj import Transformer
+    from shapely.geometry import shape
+
+    to_raster = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+    geom = shape(geometry)
+    rings = []
+    for poly in getattr(geom, "geoms", [geom]):
+        xs, ys = poly.exterior.xy
+        x, y = to_raster.transform(list(xs), list(ys))
+        rings.append((np.asarray(x), np.asarray(y)))
+    return rings
+
+
+def assert_raster_covers(path: str | Path, geometry: dict, min_share: float = 0.95) -> None:
+    """Raise unless the raster covers (almost all of) the study area.
+
+    Catches the case where the raster on disk belongs to another area, for
+    example when the GeoJSON was swapped but earlier notebook cells were not re-run.
+    """
+    import rasterio
+    from shapely.geometry import Polygon, box
+
+    with rasterio.open(path) as src:
+        frame, crs = box(*src.bounds), src.crs
+    rings = aoi_rings(geometry, crs)
+    area = sum(Polygon(zip(x, y)).area for x, y in rings)
+    inside = sum(Polygon(zip(x, y)).intersection(frame).area for x, y in rings)
+    share = inside / area if area else 0.0
+    if share < min_share:
+        raise ValueError(
+            f"{Path(path).name} covers only {share:.0%} of your study area. The raster belongs to a "
+            "different area. Re-run the notebook from section 3 (Study area) so that all steps use "
+            "the same GeoJSON."
+        )
+
+
+def bbox_matches(geometry: dict, reference: dict, tol: float = 1e-3) -> bool:
+    """True if the bounding box of ``geometry`` equals ``reference`` (an openEO extent dict)."""
+    got = bbox_extent(geometry)
+    return all(abs(got[k] - reference[k]) <= tol for k in ("west", "south", "east", "north"))
+
+
 def plot_map(data, title, extent, crs=None, cmap="viridis", vmin=None, vmax=None,
-             cbar_label="", ax=None):
+             cbar_label="", ax=None, outline=None):
     """Raster map with kilometre axes.
 
     ``extent`` is (left, right, bottom, top) in metres, as from :func:`raster_extent`.
     Both axes are shown in km without matplotlib's "1e6" offset, and the CRS is
-    named in the labels so the numbers can be read as map coordinates.
+    named in the labels so the numbers can be read as map coordinates. The axes
+    follow the raster, so any study area is shown with its own coordinates.
+    ``outline`` (a WGS84 GeoJSON geometry, needs ``crs``) is drawn on top as a thin line.
     """
     import matplotlib.pyplot as plt
 
@@ -399,14 +445,19 @@ def plot_map(data, title, extent, crs=None, cmap="viridis", vmin=None, vmax=None
     ax.set_ylabel(f"Northing (km{where})")
     ax.ticklabel_format(useOffset=False, style="plain")
     ax.set_title(title)
+    if outline is not None and crs is not None:
+        for x, y in aoi_rings(outline, crs):
+            ax.plot(x / 1000, y / 1000, color="black", linewidth=0.8)
+        ax.set_xlim(km[0], km[1])
+        ax.set_ylim(km[2], km[3])
     plt.colorbar(im, ax=ax, label=cbar_label, shrink=0.8)
     return ax
 
 
-def plot_ndvi_map(ndvi: np.ndarray, title: str, extent, crs=None, ax=None):
+def plot_ndvi_map(ndvi: np.ndarray, title: str, extent, crs=None, ax=None, outline=None):
     """NDVI map with a fixed -0.2..0.9 colour range, so composites are comparable."""
     return plot_map(ndvi, title, extent, crs, cmap="RdYlGn", vmin=-0.2, vmax=0.9,
-                    cbar_label="NDVI", ax=ax)
+                    cbar_label="NDVI", ax=ax, outline=outline)
 
 
 def plot_histogram(ndvi: np.ndarray, title: str, ax=None, label: str | None = None):

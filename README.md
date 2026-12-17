@@ -21,9 +21,9 @@ The heavy work runs on the Copernicus servers, so no large satellite files are d
 2. How does vegetation vigour differ between forest, cropland, grassland and built-up land?
 3. How does 2025 compare with the dry summer of 2022? (Answer: only slightly.)
 
-## Key results
+## Key results (for the example area in Croatia)
 
-2025 growing season (April to September), 10 m pixels, 2,849 km² of valid NDVI:
+These numbers describe the example study area that ships with the repository (`data/study_area.geojson`, north-western Croatia), 2025 growing season (April to September), 10 m pixels, 2,849 km² of valid NDVI. With your own area the notebook produces your own numbers:
 
 - **Overall:** median NDVI **0.82** (mean 0.74). Forest dominates: tree cover is **59%** of the area with median NDVI **0.88**.
 - **Land cover:** grassland 0.69, cropland **0.56**, built-up 0.36, permanent water -0.06. Cropland has the widest spread (10th to 90th percentile 0.33 to 0.72), as expected for fields in different crops and growth stages.
