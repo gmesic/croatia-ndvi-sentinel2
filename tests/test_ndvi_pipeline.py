@@ -54,7 +54,7 @@ def test_sanity_check_ndvi():
     a = np.array([[0.1, 0.5], [np.nan, 0.9]], dtype="float32")
     r = P.sanity_check_ndvi(a)
     assert r["valid_pixels"] == 3
-    assert r["valid_fraction"] == pytest.approx(0.75)
+    assert r["valid_fraction_of_raster"] == pytest.approx(0.75)
     assert r["max"] == pytest.approx(0.9)
 
 
@@ -203,3 +203,24 @@ def test_assert_same_grid(tmp_path):
     P.assert_same_grid(a, b)
     with pytest.raises(ValueError):
         P.assert_same_grid(a, c)
+
+
+# --- plotting ----------------------------------------------------------------
+
+
+def test_plot_map_uses_km_and_names_crs():
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from rasterio.crs import CRS
+
+    ax = P.plot_map(
+        np.random.default_rng(0).random((10, 20)), "t",
+        extent=(558000, 654000, 5090000, 5121000), crs=CRS.from_epsg(32633),
+    )
+    assert "Easting (km, EPSG:32633)" == ax.get_xlabel()
+    assert "Northing (km, EPSG:32633)" == ax.get_ylabel()
+    left, right = ax.get_xlim()
+    bottom, top = ax.get_ylim()
+    assert (left, right) == (558.0, 654.0)
+    assert (min(bottom, top), max(bottom, top)) == (5090.0, 5121.0)
