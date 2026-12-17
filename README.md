@@ -1,6 +1,7 @@
 # Growing-season NDVI of north-western Croatia with Sentinel-2 and openEO
 
 [![tests](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml/badge.svg)](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml)
+ [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/gmesic/croatia-ndvi-sentinel2/blob/main/notebooks/median_ndvi_croatia.ipynb)
 
 A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against the dry summer of 2022.
 
@@ -90,7 +91,7 @@ pytest
 
 ## Use it for your own area
 
-1. **Draw your area.** In a free tool such as [geojson.io](https://geojson.io) or QGIS, draw a polygon and save it as GeoJSON. Replace `data/study_area.geojson` with it. It must use ordinary latitude/longitude (WGS84), which is the default in both tools, and it should contain a single feature.
+1. **Draw your area.** In a free tool such as [geojson.io](https://geojson.io) or QGIS, draw a polygon and save it as GeoJSON. Replace `data/study_area.geojson` with it. In Colab, upload your file into the `croatia-ndvi-sentinel2/data` folder in the file panel on the left (right-click the folder, Upload), or point `AOI_PATH` in the Parameters cell at it. It must use ordinary latitude/longitude (WGS84), which is the default in both tools, and it should contain a single feature.
 2. **Pick your dates.** In the notebook's **Parameters** cell, change `start` and `end`. Choose the months when plants are growing: for example April to September in Central Europe, but the rainy season in the tropics.
 3. **Run all cells.** You need a free Copernicus Data Space account. Everything else follows from your polygon.
 
