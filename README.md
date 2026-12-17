@@ -32,6 +32,15 @@ The heavy work runs on the Copernicus servers, so no large satellite files are d
 | ![NDVI by land cover](outputs/figures/ndvi_by_landcover.png) | ![NDVI change](outputs/figures/ndvi_change.png) |
 |---|---|
 
+## The main output: a median NDVI GeoTIFF
+
+The notebook saves the per-pixel median NDVI as a GeoTIFF, `ndvi_median_<label>.tif` (for the default run `ndvi_median_gs2025.tif`): one float32 band with values from -1 to 1 and no-data for pixels without a clear view, at 10 m resolution in the projection the back-end returns (UTM zone 33N, EPSG:32633, for this area). It opens directly in QGIS or ArcGIS.
+
+- **In Colab** it is downloaded to your computer automatically when it is ready. Set `SAVE_TO_DRIVE = True` in the Parameters cell to keep a copy in your Google Drive as well (Colab asks for access).
+- **Locally** it is written to the `outputs/` folder.
+- It is not stored in this repository because the file is about 130 MB, above GitHub's limit for files uploaded in the browser. Running the notebook recreates it.
+- **Annual median instead of growing season:** set `start="2025-01-01"` and `end="2026-01-01"` in `MAIN` in the Parameters cell.
+
 ## Method
 
 ```

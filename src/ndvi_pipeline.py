@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 
@@ -199,6 +200,22 @@ def run_job(cube, out_dir: str | Path, title: str, filename: str) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     tifs[0].rename(target)
     return target
+
+
+def export_geotiff(src: str | Path, out_dir: str | Path, label: str) -> Path:
+    """Copy a downloaded median NDVI GeoTIFF to a stable, readable file name.
+
+    Job results carry a code for the area and dates in their names so that
+    different runs never overwrite each other. The copy, ``ndvi_median_<label>.tif``,
+    is the file to hand to QGIS or ArcGIS, or to share. It is overwritten by the
+    next run with the same label.
+    """
+    src = Path(src)
+    if not src.exists():
+        raise FileNotFoundError(src)
+    dest = Path(out_dir) / f"ndvi_median_{label}.tif"
+    shutil.copyfile(src, dest)
+    return dest
 
 
 # ---------------------------------------------------------------------------
