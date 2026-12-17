@@ -276,13 +276,19 @@ def assert_same_grid(*paths: str | Path) -> None:
 
 
 def sanity_check_ndvi(ndvi: np.ndarray) -> dict:
-    """Basic plausibility checks; raises if the composite is clearly wrong."""
+    """Basic plausibility checks; raises if the composite is clearly wrong.
+
+    ``valid_fraction_of_raster`` is relative to the whole raster rectangle. That
+    rectangle is larger than the study-area polygon (the polygon is slightly
+    rotated in UTM), so the share is below 1 even if every pixel inside the
+    polygon is valid.
+    """
     valid = ndvi[np.isfinite(ndvi)]
     if valid.size == 0:
         raise ValueError("NDVI raster has no valid pixels")
     report = {
         "valid_pixels": int(valid.size),
-        "valid_fraction": float(valid.size / ndvi.size),
+        "valid_fraction_of_raster": float(valid.size / ndvi.size),
         "min": float(valid.min()),
         "max": float(valid.max()),
         "mean": float(valid.mean()),
@@ -357,18 +363,33 @@ def ndvi_change(new: np.ndarray, old: np.ndarray, threshold: float = 0.1) -> dic
 # ---------------------------------------------------------------------------
 
 
-def plot_ndvi_map(ndvi: np.ndarray, title: str, ax=None, extent=None):
-    """NDVI map with a fixed -0.2..0.9 colour range, so composites are comparable."""
+def plot_map(data, title, extent, crs=None, cmap="viridis", vmin=None, vmax=None,
+             cbar_label="", ax=None):
+    """Raster map with kilometre axes.
+
+    ``extent`` is (left, right, bottom, top) in metres, as from :func:`raster_extent`.
+    Both axes are shown in km without matplotlib's "1e6" offset, and the CRS is
+    named in the labels so the numbers can be read as map coordinates.
+    """
     import matplotlib.pyplot as plt
 
     if ax is None:
         _, ax = plt.subplots(figsize=(12, 4.5))
-    im = ax.imshow(ndvi, cmap="RdYlGn", vmin=-0.2, vmax=0.9, extent=extent, interpolation="nearest")
+    km = tuple(v / 1000 for v in extent)
+    im = ax.imshow(data, cmap=cmap, vmin=vmin, vmax=vmax, extent=km, interpolation="nearest")
+    where = f", {crs.to_string()}" if crs is not None else ""
+    ax.set_xlabel(f"Easting (km{where})")
+    ax.set_ylabel(f"Northing (km{where})")
+    ax.ticklabel_format(useOffset=False, style="plain")
     ax.set_title(title)
-    ax.set_xlabel("Easting (m)" if extent else "")
-    ax.set_ylabel("Northing (m)" if extent else "")
-    plt.colorbar(im, ax=ax, label="NDVI", shrink=0.8)
+    plt.colorbar(im, ax=ax, label=cbar_label, shrink=0.8)
     return ax
+
+
+def plot_ndvi_map(ndvi: np.ndarray, title: str, extent, crs=None, ax=None):
+    """NDVI map with a fixed -0.2..0.9 colour range, so composites are comparable."""
+    return plot_map(ndvi, title, extent, crs, cmap="RdYlGn", vmin=-0.2, vmax=0.9,
+                    cbar_label="NDVI", ax=ax)
 
 
 def plot_histogram(ndvi: np.ndarray, title: str, ax=None, label: str | None = None):

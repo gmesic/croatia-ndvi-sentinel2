@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml/badge.svg)](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml)
 
-A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against the 2022 drought summer.
+A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against the dry summer of 2022.
 
 ![Median NDVI map](outputs/figures/ndvi_median_map.png)
 
@@ -10,7 +10,7 @@ A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median N
 
 Healthy plants reflect a lot of near-infrared light and absorb red light. Satellites can measure both, and a simple formula turns the two into one number called **NDVI**: close to 0 means bare ground, roughly 0.6 to 0.9 means dense, healthy vegetation.
 
-A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of north-western Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the very dry summer of 2022.
+A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of north-western Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the dry summer of 2022.
 
 The heavy work runs on the Copernicus servers, so no large satellite files are downloaded unnecessarily.
 
@@ -18,15 +18,15 @@ The heavy work runs on the Copernicus servers, so no large satellite files are d
 
 1. How green was the study area in the 2025 growing season (April to September)?
 2. How does vegetation vigour differ between forest, cropland, grassland and built-up land?
-3. How does 2025 compare with the dry summer of 2022?
+3. How does 2025 compare with the dry summer of 2022? (Answer: only slightly.)
 
 ## Key results
 
-> _Fill in after running the notebook. Keep it to three bullets with numbers._
+2025 growing season (April to September), 10 m pixels, 2,849 km² of valid NDVI:
 
-- Median growing-season NDVI of the study area: **…**
-- Greenest class: **…** (median NDVI …); cropland shows the widest spread (P10–P90 …)
-- 2025 vs 2022: mean ΔNDVI **…**; **…%** of pixels greener by more than 0.1
+- **Overall:** median NDVI **0.82** (mean 0.74). Forest dominates: tree cover is **59%** of the area with median NDVI **0.88**.
+- **Land cover:** grassland 0.69, cropland **0.56**, built-up 0.36, permanent water -0.06. Cropland has the widest spread (10th to 90th percentile 0.33 to 0.72), as expected for fields in different crops and growth stages.
+- **2025 vs 2022:** the two growing seasons are close. Mean change is **+0.005**, 7.9% of pixels are greener by more than 0.1 and 9.6% less green. Cropland is the only class that clearly dropped (-0.037); forest and grassland gained slightly (+0.01 to +0.02). So the dry 2022 summer leaves no strong signal in forest here.
 
 | ![NDVI by land cover](outputs/figures/ndvi_by_landcover.png) | ![NDVI change](outputs/figures/ndvi_change.png) |
 |---|---|
@@ -57,7 +57,7 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
 | **Median, not mean** | Robust to any cloud or shadow pixels that slip through the mask. |
 | **April to September window** | A calendar-year median mixes dormant winter vegetation and snow with the growing season. |
 | **Observation count layer** | Shows where the composite rests on few cloud-free looks. |
-| **2022 comparison** | Same version of the Sentinel-2 processing, and a known drought year, which gives a natural contrast. |
+| **2022 comparison** | Same version of the Sentinel-2 processing, and a dry summer in much of Europe, which gives a natural contrast. |
 
 ## Repository layout
 
@@ -79,7 +79,7 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
    pip install -r requirements.txt
    jupyter notebook notebooks/median_ndvi_croatia.ipynb
    ```
-   or open the notebook in Colab and run the clone cell at the top. The first openEO call asks you to log in in the browser.
+   or open the notebook in Colab (File > Open notebook > GitHub). Its first cell fetches the repository and installs the packages by itself. The first openEO call asks you to log in in the browser.
 3. To use a different area or period, replace `data/study_area.geojson` and edit the **Parameters** cell.
 
 Run the tests (no account needed):
@@ -103,6 +103,7 @@ Good to know:
 ## Limitations
 
 - A seasonal median hides phenology, so crops with different peak months look alike. A monthly NDVI time series would separate them.
+- Cloud-free observations per pixel range from 17 to 48 (median 33), with a sharp diagonal boundary, most likely where neighbouring Sentinel-2 orbits overlap. The eastern half is a little noisier.
 - The SCL mask is not perfect. The observation-count layer flags where the composite is weaker.
 - WorldCover is from 2021 and does not capture later land-cover change.
 - NDVI saturates over dense canopy, which understates differences between healthy forests.
