@@ -1,6 +1,8 @@
-# Growing-season NDVI of northern Croatia with Sentinel-2 and openEO
+# Growing-season NDVI of north-western Croatia with Sentinel-2 and openEO
 
-A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in northern Croatia, then analyses it by land-cover class and against the 2022 drought summer.
+[![tests](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml/badge.svg)](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml)
+
+A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against the 2022 drought summer.
 
 ![Median NDVI map](outputs/figures/ndvi_median_map.png)
 
@@ -8,7 +10,7 @@ A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median N
 
 Healthy plants reflect a lot of near-infrared light and absorb red light. Satellites can measure both, and a simple formula turns the two into one number called **NDVI**: close to 0 means bare ground, roughly 0.6 to 0.9 means dense, healthy vegetation.
 
-A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of northern Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the very dry summer of 2022.
+A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of north-western Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the very dry summer of 2022.
 
 The heavy work runs on the Copernicus servers, so no large satellite files are downloaded unnecessarily.
 
@@ -49,21 +51,22 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
 
 | Choice | Why |
 |---|---|
-| **openEO on Copernicus Data Space** | All scene access, masking and compositing run server-side, so the hundreds of scenes that go into the median never need to be downloaded. |
+| **openEO on Copernicus Data Space** | All scene access, masking and compositing run server-side, so the well over a hundred scenes that go into the median never need to be downloaded. |
 | **Sentinel-2 L2A** | Atmospherically corrected surface reflectance, so it can be compared across dates and years. |
 | **SCL mask with dilation** | Removes cloud, shadow and cirrus, plus a buffer around them. A plain class filter leaves bright, hazy cloud edges in. |
 | **Median, not mean** | Robust to any cloud or shadow pixels that slip through the mask. |
 | **April to September window** | A calendar-year median mixes dormant winter vegetation and snow with the growing season. |
 | **Observation count layer** | Shows where the composite rests on few cloud-free looks. |
-| **2022 comparison** | Same processing baseline (04.00+), and a known drought year, which gives a natural contrast. |
+| **2022 comparison** | Same version of the Sentinel-2 processing, and a known drought year, which gives a natural contrast. |
 
 ## Repository layout
 
 ```
 ├── data/study_area.geojson          study-area polygon (WGS84)
 ├── notebooks/
-│   └── median_ndvi_northern_croatia.ipynb   end-to-end analysis
+│   └── median_ndvi_croatia.ipynb   end-to-end analysis
 ├── src/ndvi_pipeline.py             reusable functions (openEO graph builders + analysis)
+├── LICENSE
 ├── tests/test_ndvi_pipeline.py      offline unit tests (mocked openEO back-end)
 └── outputs/figures/                 figures used in this README
 ```
@@ -74,7 +77,7 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
 2. Install and run:
    ```bash
    pip install -r requirements.txt
-   jupyter notebook notebooks/median_ndvi_northern_croatia.ipynb
+   jupyter notebook notebooks/median_ndvi_croatia.ipynb
    ```
    or open the notebook in Colab and run the clone cell at the top. The first openEO call asks you to log in in the browser.
 3. To use a different area or period, replace `data/study_area.geojson` and edit the **Parameters** cell.
