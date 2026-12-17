@@ -1,7 +1,7 @@
 # Growing-season NDVI of north-western Croatia with Sentinel-2 and openEO
 
 [![tests](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml/badge.svg)](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml)
- [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/gmesic/croatia-ndvi-sentinel2/blob/main/notebooks/median_ndvi_croatia.ipynb)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/gmesic/croatia-ndvi-sentinel2/blob/main/notebooks/median_ndvi_croatia.ipynb)
 
 A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against the dry summer of 2022.
 
@@ -13,13 +13,13 @@ Healthy plants reflect a lot of near-infrared light and absorb red light. Satell
 
 A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of north-western Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the dry summer of 2022.
 
-The heavy work runs on the Copernicus servers, so no large satellite files are downloaded unnecessarily.
+The heavy work runs on the Copernicus servers, so the individual satellite scenes never have to be downloaded, only the finished results.
 
 ## Questions
 
 1. How green was the study area in the 2025 growing season (April to September)?
 2. How does vegetation vigour differ between forest, cropland, grassland and built-up land?
-3. How does 2025 compare with the dry summer of 2022? (Answer: only slightly.)
+3. How does 2025 compare with the dry summer of 2022? (In the Croatia example: only slightly.)
 
 ## Key results (for the example area in Croatia)
 
@@ -72,13 +72,14 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
 ## Repository layout
 
 ```
-├── data/study_area.geojson          study-area polygon (WGS84)
-├── notebooks/
-│   └── median_ndvi_croatia.ipynb   end-to-end analysis
-├── src/ndvi_pipeline.py             reusable functions (openEO graph builders + analysis)
-├── LICENSE
-├── tests/test_ndvi_pipeline.py      offline unit tests (mocked openEO back-end)
-└── outputs/figures/                 figures used in this README
+├── data/study_area.geojson                study-area polygon of the Croatia example (WGS84)
+├── notebooks/median_ndvi_croatia.ipynb    end-to-end analysis
+├── src/ndvi_pipeline.py                   reusable functions (openEO graph builders + analysis)
+├── tests/test_ndvi_pipeline.py            offline unit tests (mocked openEO back-end)
+├── outputs/figures/                       figures used in this README
+├── .github/workflows/tests.yml            runs the tests on every push
+├── requirements.txt, requirements-dev.txt
+└── LICENSE
 ```
 
 ## Reproduce
@@ -90,7 +91,7 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
    jupyter notebook notebooks/median_ndvi_croatia.ipynb
    ```
    or open the notebook in Colab (File > Open notebook > GitHub). Its first cell fetches the repository and installs the packages by itself. The first openEO call asks you to log in in the browser.
-3. To use a different area or period, replace `data/study_area.geojson` and edit the **Parameters** cell.
+3. To use a different area or period, see [Use it for your own area](#use-it-for-your-own-area) below.
 
 Run the tests (no account needed):
 ```bash
@@ -101,8 +102,8 @@ pytest
 ## Use it for your own area
 
 1. **Draw your area.** In a free tool such as [geojson.io](https://geojson.io) or QGIS, draw a polygon and save it as GeoJSON. Replace `data/study_area.geojson` with it. In Colab, upload your file into the `croatia-ndvi-sentinel2/data` folder in the file panel on the left (right-click the folder, Upload), or point `AOI_PATH` in the Parameters cell at it. It must use ordinary latitude/longitude (WGS84), which is the default in both tools, and it should contain a single feature.
-2. **Pick your dates.** In the notebook's **Parameters** cell, change `start` and `end`. Choose the months when plants are growing: for example April to September in Central Europe, but the rainy season in the tropics.
-3. **Run all cells.** You need a free Copernicus Data Space account. Everything else follows from your polygon.
+2. **Pick your dates.** In the notebook's **Parameters** cell, change `start` and `end`. Choose the months when plants are growing and the sky is clearest: for example April to September in Central Europe, or the dry season in the tropics, where the rainy season is mostly cloud.
+3. **Run all cells from the top.** You need a free Copernicus Data Space account. If you change the GeoJSON after running some cells, restart the session first so that every step uses the same area.
 
 Good to know:
 - Sentinel-2 data is available from 2017 onwards, so comparison years must be after that.
@@ -113,7 +114,7 @@ Good to know:
 ## Limitations
 
 - A seasonal median hides phenology, so crops with different peak months look alike. A monthly NDVI time series would separate them.
-- Cloud-free observations per pixel range from 17 to 48 (median 33), with a sharp diagonal boundary, most likely where neighbouring Sentinel-2 orbits overlap. The eastern half is a little noisier.
+- In the Croatia example, cloud-free observations per pixel range from 17 to 48 (median 33), with a sharp diagonal boundary, most likely where neighbouring Sentinel-2 orbits overlap. The eastern half is a little noisier.
 - The SCL mask is not perfect. The observation-count layer flags where the composite is weaker.
 - WorldCover is from 2021 and does not capture later land-cover change.
 - NDVI saturates over dense canopy, which understates differences between healthy forests.
