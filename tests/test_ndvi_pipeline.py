@@ -224,3 +224,20 @@ def test_plot_map_uses_km_and_names_crs():
     bottom, top = ax.get_ylim()
     assert (left, right) == (558.0, 654.0)
     assert (min(bottom, top), max(bottom, top)) == (5090.0, 5121.0)
+
+
+# --- GeoTIFF export ------------------------------------------------------------
+
+
+def test_export_geotiff_copies_to_stable_name(tmp_path):
+    src = tmp_path / "ndvi_median_gs2025_ab12cd34.tif"
+    _write(src, np.full((4, 4), 0.5, "float32"), "EPSG:32633", from_origin(500000, 5100000, 10, 10), np.nan)
+    dest = P.export_geotiff(src, tmp_path, "gs2025")
+    assert dest.name == "ndvi_median_gs2025.tif" and src.exists()
+    arr, profile = P.read_raster(dest)
+    assert arr.shape == (4, 4) and profile["crs"].to_epsg() == 32633
+
+
+def test_export_geotiff_missing_source(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        P.export_geotiff(tmp_path / "nope.tif", tmp_path, "x")
