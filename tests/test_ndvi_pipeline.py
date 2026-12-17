@@ -151,8 +151,10 @@ def test_align_to_reprojects_classes(tmp_path):
 
 def test_process_graph_builds():
     requests_mock = pytest.importorskip("requests_mock")
+    # openEO ships this test helper in a private module, so skip rather than fail if it moves.
+    testing = pytest.importorskip("openeo.rest._testing")
+    build_capabilities = testing.build_capabilities
     import openeo
-    from openeo.rest._testing import build_capabilities
 
     with requests_mock.Mocker() as m:
         m.get("https://oeo.test/", json=build_capabilities(api_version="1.2.0"))
@@ -174,3 +176,30 @@ def test_process_graph_builds():
     loads = [n["arguments"] for n in graph.values() if n["process_id"] == "load_collection"]
     assert sorted(tuple(a["bands"]) for a in loads) == [("B04", "B08"), ("SCL",)]
     assert all(a["temporal_extent"] == ["2025-04-01", "2025-10-01"] for a in loads)
+
+
+# --- output naming and grid checks -------------------------------------------
+
+
+def test_output_name_changes_with_area_and_period():
+    geom = P.load_aoi(AOI)
+    a = P.output_name("ndvi", geom, P.CompositeConfig("2025-04-01", "2025-10-01"))
+    same = P.output_name("ndvi", geom, P.CompositeConfig("2025-04-01", "2025-10-01"))
+    other_dates = P.output_name("ndvi", geom, P.CompositeConfig("2024-04-01", "2024-10-01"))
+    other_area = P.output_name(
+        "ndvi", {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]},
+        P.CompositeConfig("2025-04-01", "2025-10-01"),
+    )
+    assert a == same and a.startswith("ndvi_") and a.endswith(".tif")
+    assert len({a, other_dates, other_area}) == 3
+
+
+def test_assert_same_grid(tmp_path):
+    t = from_origin(500000, 5100000, 10, 10)
+    a, b, c = tmp_path / "a.tif", tmp_path / "b.tif", tmp_path / "c.tif"
+    _write(a, np.zeros((5, 5), "float32"), "EPSG:32633", t, None)
+    _write(b, np.ones((5, 5), "float32"), "EPSG:32633", t, None)
+    _write(c, np.zeros((5, 6), "float32"), "EPSG:32633", t, None)
+    P.assert_same_grid(a, b)
+    with pytest.raises(ValueError):
+        P.assert_same_grid(a, c)

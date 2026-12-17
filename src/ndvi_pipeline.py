@@ -13,8 +13,9 @@ The module has two halves:
 
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 
 import numpy as np
@@ -158,10 +159,28 @@ def build_worldcover(connection, geometry: dict):
     return wc.reduce_dimension(dimension="t", reducer="max").mask_polygon(geometry)
 
 
+def output_name(stem: str, geometry: dict, *parts) -> str:
+    """File name for a job result, tied to what was computed.
+
+    The name carries a short hash of the study-area geometry and of every extra
+    ``part`` (a ``CompositeConfig`` or any JSON-serialisable value). Changing the
+    area, the dates or the cloud filter therefore gives a new name, so ``run_job``
+    never reuses the results of a different run.
+    """
+    payload = {
+        "geometry": geometry,
+        "parts": [asdict(p) if is_dataclass(p) else p for p in parts],
+    }
+    digest = hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:8]
+    return f"{stem}_{digest}.tif"
+
+
 def run_job(cube, out_dir: str | Path, title: str, filename: str) -> Path:
     """Run ``cube`` as a batch job, download the GeoTIFF and return its path.
 
-    Re-running is cheap: if the file already exists the job is skipped.
+    Re-running is cheap: if the file already exists the job is skipped. Build
+    ``filename`` with :func:`output_name` so that a changed area or period is
+    never mistaken for a finished job.
     """
     out_dir = Path(out_dir)
     target = out_dir / filename
@@ -239,6 +258,21 @@ def pixel_area_m2(profile: dict) -> float:
         raise ValueError(f"pixel area needs a projected CRS, got {crs}")
     t = profile["transform"]
     return abs(t.a * t.e)
+
+
+def assert_same_grid(*paths: str | Path) -> None:
+    """Raise a clear error unless all rasters share shape, CRS and transform."""
+    import rasterio
+
+    grids = []
+    for p in paths:
+        with rasterio.open(p) as src:
+            grids.append((src.height, src.width, src.crs, src.transform))
+    for p, g in zip(paths[1:], grids[1:]):
+        if g != grids[0]:
+            raise ValueError(
+                f"{Path(p).name} is not on the same grid as {Path(paths[0]).name}: {g} vs {grids[0]}"
+            )
 
 
 def sanity_check_ndvi(ndvi: np.ndarray) -> dict:
