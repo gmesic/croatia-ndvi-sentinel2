@@ -241,3 +241,51 @@ def test_export_geotiff_copies_to_stable_name(tmp_path):
 def test_export_geotiff_missing_source(tmp_path):
     with pytest.raises(FileNotFoundError):
         P.export_geotiff(tmp_path / "nope.tif", tmp_path, "x")
+
+
+# --- any study area ------------------------------------------------------------
+
+
+def _small_aoi():
+    return {"type": "Polygon", "coordinates": [[[16.0, 46.0], [16.1, 46.0], [16.1, 46.1], [16.0, 46.1], [16.0, 46.0]]]}
+
+
+def _raster_over(path, aoi, pad=0.0):
+    from rasterio.crs import CRS
+    from rasterio.warp import transform_bounds
+
+    left, bottom, right, top = transform_bounds("EPSG:4326", "EPSG:32633", 16.0 - pad, 46.0 - pad, 16.1 + pad, 46.1 + pad)
+    _write(path, np.zeros((50, 50), "float32"), CRS.from_epsg(32633),
+           from_origin(left, top, (right - left) / 50, (top - bottom) / 50), None)
+
+
+def test_assert_raster_covers(tmp_path):
+    aoi = _small_aoi()
+    ok = tmp_path / "ok.tif"
+    _raster_over(ok, aoi, pad=0.01)
+    P.assert_raster_covers(ok, aoi)  # no error
+
+    other = tmp_path / "other.tif"
+    _write(other, np.zeros((10, 10), "float32"), "EPSG:32633", from_origin(558000, 5121000, 10, 10), None)
+    with pytest.raises(ValueError, match="different area"):
+        P.assert_raster_covers(other, aoi)
+
+
+def test_plot_map_follows_raster_and_draws_outline(tmp_path):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from rasterio.crs import CRS
+
+    aoi = _small_aoi()
+    for left in (200000, 800000):  # two different places: axes must follow the raster
+        ax = P.plot_map(np.zeros((5, 5)), "t", extent=(left, left + 10000, 5000000, 5010000),
+                        crs=CRS.from_epsg(32633), outline=aoi)
+        assert ax.get_xlim() == (left / 1000, left / 1000 + 10)
+        assert len(ax.lines) == 1
+
+
+def test_bbox_matches():
+    ref = P.bbox_extent(_small_aoi())
+    assert P.bbox_matches(_small_aoi(), ref)
+    assert not P.bbox_matches(P.load_aoi(AOI), ref)
