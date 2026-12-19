@@ -32,14 +32,14 @@ This guide is for the author. After reading it you should be able to answer, in 
 ## 1. The story in 10 sentences
 
 1. I wanted a map of how green north-western Croatia is, so I used **NDVI**, an index computed from the red and near-infrared light that plants reflect.
-2. The data come from **Sentinel-2**, a pair of European satellites that image every spot on land every few days at 10 m pixel size, free of charge.
+2. The data come from **Sentinel-2**, a group of European satellites (two in 2022, three in 2025) that image every spot on land every few days at 10 m pixel size, free of charge.
 3. Downloading and processing hundreds of full scenes on my own computer would be slow and huge, so I used **openEO** on the **Copernicus Data Space Ecosystem (CDSE)**, which runs the processing on the data centre's servers and sends back only the result.
 4. In Python I *describe* the computation (load red and near-infrared bands for my area and dates, remove clouds, compute NDVI, take the median over time), and nothing runs until I start a **batch job**.
 5. Clouds, cloud shadows, cirrus and snow would ruin the vegetation signal, so I remove them with the satellite's own **Scene Classification Layer (SCL)**, using a process that also widens (dilates) the masked areas to catch hazy cloud edges.
 6. For each pixel I then take the **median** of all clear NDVI values over the season, which is robust against the odd bad value that slipped through the mask.
 7. The result is a GeoTIFF, about 130 MB for my 2,850 km² area, that opens in QGIS; I also compute a layer that counts how many clear observations each pixel's median rests on.
 8. To interpret the map I compared NDVI across **ESA WorldCover** land-cover classes: forest came out at 0.88, grassland 0.69, cropland 0.56, built-up 0.36 and water below zero, which is what the physics predicts.
-9. I compared 2025 with the dry summer of 2022 and found almost no difference (mean change +0.005), so I report that no strong drought signal is visible, and I say what I did not test.
+9. I compared the 2025 growing season with 2022 and found almost no difference (mean change +0.005). A six-month median is no drought test, so I do not claim that the 2022 drought had no effect.
 10. The original notebook was an annual median that ended at the download; the portfolio version adds the growing-season window, the quality layer, sanity checks, land-cover statistics, tests and documentation, and I can explain each step and its limits.
 
 ---
@@ -143,7 +143,7 @@ MAIN = P.CompositeConfig(start="2025-04-01", end="2025-10-01", max_cloud_cover=8
 
 ### 3.3 Study area (cell 6)
 
-**What it does.** Reads the polygon with `P.load_aoi`, prints its bounding box (`P.bbox_extent`) and its area (computed on the WGS84 ellipsoid with `pyproj.Geod`, not by multiplying degrees), and draws the outline.
+**What it does.** Reads the polygon with `P.load_aoi` (which stops with an error unless the file holds exactly one feature), prints its bounding box (`P.bbox_extent`) and its area (computed on the WGS84 ellipsoid with `pyproj.Geod`, not by multiplying degrees), and draws the outline.
 **Why.** To confirm you are working on the area you think you are, and to know the size before spending credits.
 **Without it.** A wrong or empty file would only show up after a long job. The note for areas under 10 km² warns that per-class statistics will be thin.
 **Key point.** A degree of longitude is shorter than a degree of latitude at 46° N, so `set_aspect(1 / cos(latitude))` keeps the outline from looking stretched.
@@ -175,7 +175,7 @@ s2 = connection.load_collection(
 * **Temporal extent.** Start inclusive, end exclusive. Everything with an acquisition time in that range is loaded.
 * **Bands.**
   * **B04 = red**, centre about 665 nm, 10 m pixels. Healthy leaves absorb red light for photosynthesis, so red reflectance is low.
-  * **B08 = near-infrared (NIR)**, centre about 842 nm, 10 m pixels. Leaf structure scatters NIR strongly, so NIR reflectance is high.
+  * **B08 = near-infrared (NIR)**, centre about 833 nm, 10 m pixels. Leaf structure scatters NIR strongly, so NIR reflectance is high.
   * **SCL = Scene Classification Layer**, 20 m native pixels, loaded separately (see 3.6).
 * **Why `max_cloud_cover=80`.** A coarse scene-level filter using the cloud percentage in the product's metadata. It drops scenes that are almost entirely cloud before any pixel-level work. It is deliberately loose: 80 means you only lose the cloudiest scenes, because a mostly cloudy scene can still have clear patches that the pixel mask will rescue. It is *not* the cloud removal itself. The original notebook had no such filter.
 **[code]**
@@ -186,8 +186,8 @@ s2 = connection.load_collection(
 
 * Sentinel-2 L2A stores reflectance as integers (int16). The real reflectance is the integer × **0.0001** (scale factor): a stored 400 means 0.04. **[docs]**
 * From processing baseline **04.00** (data processed from **25 January 2022** on), the raw product also contains a **+1000 offset**: reflectance = (integer − 1000) × 0.0001. This was introduced so that very dark surfaces do not produce negative values that cannot be stored. **[docs]** (Exact date: I recalled it; double-check if you quote it.)
-* **Does this notebook need an offset correction? No.** Reading the CDSE forum, openEO on CDSE returns the L2A values **with the offset already applied**, so the values you get are already surface reflectance on the 0–1 scale (stored scaled). **[docs]**; I could not test it against the live back-end. And NDVI is a **ratio**, so the ×0.0001 scale cancels anyway: (0.40 − 0.04)/(0.40 + 0.04) is the same as (4000 − 400)/(4000 + 400).
-* **Where the offset would matter.** If you took raw tile files (for instance from a direct download) and computed NDVI from the integers, you would have to subtract 1000 first. The offset does not cancel in a ratio: with red = 1400 and NIR = 5000 the wrong result is (5000 − 1400)/(5000 + 1400) = 0.56, while the right one is (4000 − 400)/(4000 + 400) = 0.82. This is also why a 2022 comparison needs care across the January 2022 baseline change, and why the notebook compares only April–September 2022 with April–September 2025 (both after the change).
+* **Does this notebook need an offset correction? No.** The CDSE collection metadata (`connection.describe_collection("SENTINEL2_L2A")`) lists B04 and B08 with scale 0.0001 and **offset 0**: the back-end has already removed the +1000, so the values you get are surface reflectance on the 0–1 scale (stored scaled). **[docs: collection metadata, December 2026]** And NDVI is a **ratio**, so the ×0.0001 scale cancels anyway: (0.40 − 0.04)/(0.40 + 0.04) is the same as (4000 − 400)/(4000 + 400).
+* **Where the offset would matter.** If you took raw tile files (for instance from a direct download) and computed NDVI from the integers, you would have to subtract 1000 first. The offset does not cancel in a ratio: with red = 1400 and NIR = 5000 the wrong result is (5000 − 1400)/(5000 + 1400) = 0.56, while the right one is (4000 − 400)/(4000 + 400) = 0.82. On CDSE this does not limit which years you can compare, because the back-end removes the offset for every year. The 2022 scenes it serves were reprocessed in 2024 with baseline 05.10, the 2025 scenes use 05.11: close, but not identical. **[docs: CDSE STAC catalogue, December 2026]**
 
 #### c) Cloud mask: see 3.6.
 
@@ -230,9 +230,9 @@ cloud_mask = scl.process("to_scl_dilation_mask", data=scl)
 | 10 | Thin cirrus | removed |
 | 11 | Snow or ice | removed |
 
-The "kept/removed" column follows the **defaults** of `to_scl_dilation_mask` as described in the openEO community example documentation. It is **not queried from the live back-end**, so treat it as probable, not certain. **[docs, not verified live]**
+The "kept/removed" column follows the **defaults** of `to_scl_dilation_mask`. The back-end itself lists them: `connection.describe_process("to_scl_dilation_mask")` gives `mask1_values` 2, 4, 5, 6, 7 and `mask2_values` 3, 8, 9, 10, 11. That the first list is the classes to keep comes from the openEO community example. **[docs: describe_process, December 2026]**
 
-**What `to_scl_dilation_mask` does.** It is a *non-standard* process offered by the CDSE back-end, not part of the core openEO specification. Per the community example: it builds a "mask 1" for pixels *not* in a list of good classes (default 2, 4, 5, 6, 7), smoothed with a Gaussian kernel of about 17 pixels and a small threshold, and a "mask 2" for pixels in a list of bad classes (default 3, 8, 9, 10, 11), smoothed with a much larger Gaussian kernel (about 201 pixels), and combines them with OR. In plain words: it finds the bad pixels and then **widens** them, clouds more than other classes. The output is 1 where the pixel is masked and 0 where it is valid. There is also an optional erosion step whose default I could not confirm. **[docs, not verified live]**
+**What `to_scl_dilation_mask` does.** It is a *non-standard* process offered by the CDSE back-end, not part of the core openEO specification. Per the community example: it builds a "mask 1" for pixels *not* in a list of good classes (default 2, 4, 5, 6, 7), smoothed with a Gaussian kernel of 17 pixels and a small threshold, and a "mask 2" for pixels in a list of bad classes (default 3, 8, 9, 10, 11), smoothed with a much larger Gaussian kernel of 201 pixels, and combines them with OR. In plain words: it finds the bad pixels and then **widens** them, clouds more than other classes. The output is 1 where the pixel is masked and 0 where it is valid. The optional erosion step is off by default (`erosion_kernel_size` 0). The back-end marks the process as experimental. **[docs: describe_process for the classes, kernel sizes and erosion; community example for how the masks are combined and the thresholds]**
 
 **Is the mask dilated? Yes**, that is the whole point of using this process instead of keeping only class 4/5/6/7. A plain class filter removes the pixels labelled cloud but leaves the **bright, hazy edges and thin outskirts** of clouds, which are classified as vegetation or unclassified yet are contaminated. Dilation removes a margin around each cloud. The cost is that some clear pixels near clouds are thrown away too, and that the mask is blunt and not tuned to Croatia.
 
@@ -245,7 +245,7 @@ The "kept/removed" column follows the **defaults** of `to_scl_dilation_mask` as 
 
 **Class 2 (topographic cast shadows) is kept by default.** That is a real weakness in hilly terrain: a north-facing slope in shade can be darker in both bands and give a distorted NDVI, and the mask does not remove it. Mention this honestly (section 5).
 
-**Resampling of SCL.** The SCL has 20 m pixels, the bands 10 m. The back-end must align the 20 m mask to the 10 m grid. I did not find the method documented; for a class layer the sensible method is nearest neighbour, but this is **[not verified]**.
+**Resampling of SCL.** The SCL has 20 m pixels, the bands 10 m (collection metadata). The openEO definition of `mask` says the mask is aligned to the data with `resample_cube_spatial` and its default method, which `describe_process` gives as `near` (nearest neighbour). **[docs: process definitions, December 2026]**
 
 **Why SCL is loaded separately and why `.mask`.** `s2.mask(cloud_mask)` replaces the value of every masked pixel with "no value", so it neither counts in the median nor in the count layer.
 
@@ -262,11 +262,11 @@ ndvi_series.reduce_dimension(dimension="t", reducer="median")
 * **Maximum:** the "maximum NDVI composite" is a classic, and it does remove clouds (clouds lower NDVI). But it picks the single greenest observation, which can be a glint, an unmasked bright pixel, or the peak of the season, so it systematically over-estimates vigour and is noisy. It also hides the typical state of the vegetation.
 * **Median:** robust and represents the typical value across the season. The price: it does not capture peaks or phenology (see section 5).
 
-**No-data handling.** openEO's median reducer ignores no-value entries (masked pixels) by default, so the median is over clear observations only. **[docs, standard behaviour; not tested live]** If a pixel has *no* clear observation at all, its result is empty (no-data). The count layer lets you see how many each pixel had (real run: min 17, so none empty). **[real run]**
+**No-data handling.** openEO's median reducer ignores no-value entries (masked pixels) by default (`ignore_nodata` is true in `describe_process("median")`), so the median is over clear observations only. **[docs: describe_process]** If a pixel has *no* clear observation at all, its result is empty (no-data). The count layer lets you see how many each pixel had (real run: min 17, so none empty). **[real run]**
 
 ### 3.8 Valid-observation count (`build_valid_count`)
 
-Same graph but `reducer="count"`: number of non-empty values per pixel. This is your quality layer. A median of 3 values is much less trustworthy than a median of 33. Real run: median 33, minimum 17, maximum about 48, and 0.0% of pixels have fewer than 5. **[real run]**
+Same graph but `reducer="count"`: number of non-empty values per pixel (by default `count` counts only valid values). The notebook computes it for 2022 too and prints it in section 12. This is your quality layer. A median of 3 values is much less trustworthy than a median of 33. Real run: median 33, minimum 17, maximum about 48, and 0.0% of pixels have fewer than 5. **[real run]**
 
 ### 3.9 WorldCover (`build_worldcover`)
 
@@ -319,7 +319,7 @@ Without these, a wrong result would look like a normal map.
 
 ### 3.14 The "which area am I on" cell (cell 25)
 
-Compares your polygon with the Croatia bounding box (`bbox_matches`, tolerance 0.001°) and prints whether the written findings apply to your run.
+Compares your polygon with the Croatia bounding box (`bbox_matches`, tolerance 0.001°), and the start, end and cloud filter of `MAIN` and `COMPARE` with the example's, and prints whether the written findings apply to your run.
 
 ---
 
@@ -379,7 +379,7 @@ A winter pixel of cropland is bare soil (NDVI ~0.2), a summer one is full green 
 * **Saturation.** In dense canopy NDVI flattens near 0.9, so differences between healthy forests are hidden.
 * **Phenology.** A median over six months hides timing: crops that peak in May and ones that peak in August both end up mid-range.
 * **WorldCover is 2021**, so newer land-cover change is missing.
-* **Orbit-overlap seam.** Your count map shows a diagonal boundary near easting 610 km with more observations to the west. My explanation (overlap of adjacent Sentinel-2 orbits) fits but was **not checked**.
+* **Orbit-overlap seam.** Your count map shows a diagonal boundary near easting 610 km with more observations to the west. It is the eastern edge of the swath of Sentinel-2 relative orbit 122: in the CDSE STAC catalogue its scene footprints reach about easting 610 km in the south and 618 km in the north, while orbit 79 covers the whole area. West of the edge two orbits see the ground, east of it only one. **[docs: STAC footprints, checked December 2026]**
 
 ### How many clear observations does a pixel rest on?
 Use the `valid_count` raster (section 8 of the notebook prints it). For the Croatia example: median 33, minimum 17, about 48 at most, and no pixel with fewer than 5. **[real run]** To check for your own area: look at the count map, the printed statistics and the share of pixels below a threshold such as 5 or 10. A median over fewer than about 5 observations should not be trusted.
@@ -393,14 +393,14 @@ Use the `valid_count` raster (section 8 of the notebook prints it). For the Croa
 | Parameters | `start="2025-04-01"`, `end="2025-10-01"` | Growing season, end exclusive | April–September covers leaf-out to late season in temperate Europe | A June–August window gives a "peak summer" composite with fewer observations; a full year mixes seasons |
 | Parameters | `max_cloud_cover=80` | Scene-level cloud cap in percent | Loose: removes only nearly fully cloudy scenes, keeps scenes with clear patches | Lower (say 20) keeps fewer, clearer scenes and lowers the count; 100 keeps all scenes and costs more |
 | Parameters | `label="gs2025"` | Short name used in file names | Readability | Only names change |
-| Parameters | `COMPARE` 2022 | Dry summer for the change test | Same method, same baseline | Another year changes the comparison |
+| Parameters | `COMPARE` 2022 | Second growing season for the comparison | Same method; a [drought year in much of Europe](https://climate.copernicus.eu/esotc/2022/drought); baselines 05.10 (2022) and 05.11 (2025), offset removed by the back-end for both | Another year changes the comparison |
 | Parameters | `RUN_COMPARISON=True` | Whether to compute 2022 | Set False to save credits | Skips section 12 |
 | Parameters | `PLOT_MAX_SIZE=3000` | Max plotted pixels on the long side | Keeps memory use low | Larger means sharper but slower plots; no effect on data |
 | Parameters | `DOWNLOAD_IN_COLAB`, `SAVE_TO_DRIVE`, `DRIVE_FOLDER` | What to do with the GeoTIFF | Convenience | Only delivery changes |
 | openEO | `SENTINEL2_L2A` | Surface-reflectance collection | See 3.5 | L1C would include atmospheric haze |
 | openEO | `bands=["B04","B08"]` | Red and NIR | The two bands NDVI needs | Other bands do not give NDVI |
 | openEO | `bands=["SCL"]` | Classification layer | For the cloud mask | No mask means clouds in the median |
-| openEO | `to_scl_dilation_mask` defaults (good classes 2,4,5,6,7; bad classes 3,8,9,10,11; kernel sizes ~17 and ~201 px; thresholds ~0.057 and ~0.025) | Mask classes and how much it widens them | Back-end defaults; I did not tune them | Larger kernels remove more around clouds but lose more clear pixels. **[docs, not verified live]** |
+| openEO | `to_scl_dilation_mask` defaults (good classes 2,4,5,6,7; bad classes 3,8,9,10,11; kernel sizes 17 and 201 px; erosion 0; thresholds ~0.057 and ~0.025) | Mask classes and how much it widens them | Back-end defaults; I did not tune them | Larger kernels remove more around clouds but lose more clear pixels. **[describe_process; thresholds from the community example]** |
 | openEO | `reducer="median"` | Temporal composite | Robust | Mean is pulled by outliers; max picks the greenest value |
 | openEO | `reducer="count"` | Number of clear observations | Quality layer | n/a |
 | openEO | `reducer="max"` over `t` for WorldCover | Collapses a single-date time axis | Only one date, so any reducer gives the same | n/a |
@@ -461,7 +461,7 @@ With the Scene Classification Layer through `to_scl_dilation_mask`: it flags clo
 I don't. The mask is good but not perfect: thin or small clouds and some shadows can survive. The median reduces their effect, and the sanity checks, the histogram and the observation-count layer show where problems could be. To really know I would compare against a reference, for example visual inspection of RGB images on specific dates.
 
 **10. What is the offset in Sentinel-2 L2A data and does it matter here?**
-Since processing baseline 04.00 in January 2022, raw L2A integers include a +1000 offset. From what I read, openEO on CDSE returns data with it already applied, so I don't correct it. NDVI from raw tile values would need the correction first. It also explains why I compare only data after January 2022.
+Since processing baseline 04.00 in January 2022, raw L2A integers include a +1000 offset. The CDSE collection metadata lists offset 0 for B04 and B08, meaning the back-end has already removed it, so I don't correct it. NDVI from raw tile values would need the correction first. It does not limit which years I can compare.
 
 **11. Why April to September instead of the full year?**
 A winter median mixes snow, bare soil, leafless trees and clouds with the growing season. A growing-season median compares comparable conditions. The cost is that I no longer describe the whole year.
@@ -473,7 +473,7 @@ How many clear observations each pixel's median is based on. For my area the med
 `load_collection` only takes a rectangle. `mask_polygon` removes everything outside the real polygon. For my near-rectangular area it changes very little, but it makes the code correct for irregular areas.
 
 **14. What does the 2025 versus 2022 comparison show?**
-Almost no change: mean +0.005, forest +0.016, cropland −0.037. So I see no strong drought signal in forest. The cropland difference could be crop rotation and harvest timing, which I did not test.
+Almost no change: mean +0.005, forest +0.016, cropland −0.037. That is not evidence against a drought effect, because a six-month median changes little when only one or two summer months are dry. The cropland decrease is concentrated in the east and north-east, which has fewer usable dates; my data cannot separate crop rotation, harvest dates, weather and observation count.
 
 ### Hard
 
@@ -594,17 +594,14 @@ Take these (surface) reflectances: red = 0.04, NIR = 0.40.
 
 ## 10. What could not be verified, and how to check it
 
-I wrote this guide from the code, your real run and public documentation. These points are not confirmed against the live service (the openEO host is not reachable from where this guide was written):
+I wrote this guide from the code, your real run and public documentation. In December 2026 the public openEO process and collection metadata and the CDSE STAC catalogue settled the mask defaults, the offset, the SCL alignment and the orbit seam (sections 3.5, 3.6 and 5). These points remain open:
 
 | Open point | How you can check it |
 |------------|----------------------|
-| Exact defaults of `to_scl_dilation_mask` (classes, kernel sizes, thresholds, erosion) | In Python: `connection.describe_process("to_scl_dilation_mask")` prints its parameters and defaults |
-| Whether the offset is already applied by openEO | Compare a known pixel's B04/B08 from a small `cube.download()` with the same pixel in the Copernicus Browser, or read the CDSE documentation on the L2A offset |
-| How the 20 m SCL is aligned to 10 m | CDSE documentation or ask CDSE support; presumably nearest neighbour |
+| Thresholds of `to_scl_dilation_mask` (not listed by `describe_process`) | The openEO community example for this process, or ask CDSE support |
 | The no-data value in the exported GeoTIFF | QGIS: *Layer Properties → Information*; or `rasterio.open(path).nodata` |
 | Synchronous time limit and current credit prices | The current CDSE openEO and quota pages |
 | Whether the count can include two acquisitions of the same day | Download a small area as a multi-date result and inspect its dates, or compare with the acquisition dates in the Copernicus Browser |
-| The seam near easting 610 km being an orbit overlap | Compare the Sentinel-2 tile or orbit footprints (Copernicus Browser) with the seam |
 | Exact introduction date of processing baseline 04.00 (25 January 2022) | ESA Sentinel-2 processing baseline documentation |
 
 If an interviewer asks about one of these, say what you know, say you did not verify the rest, and say how you would check. That is a good answer.

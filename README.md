@@ -3,7 +3,7 @@
 [![tests](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml/badge.svg)](https://github.com/gmesic/croatia-ndvi-sentinel2/actions/workflows/tests.yml)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/gmesic/croatia-ndvi-sentinel2/blob/main/notebooks/median_ndvi_croatia.ipynb)
 
-A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against the dry summer of 2022.
+A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median NDVI composite** from Sentinel-2 for a ~2,850 km² study area in north-western Croatia (from Hrvatsko zagorje eastward), then analyses it by land-cover class and against 2022.
 
 ![Median NDVI map](outputs/figures/ndvi_median_map.png)
 
@@ -11,7 +11,7 @@ A cloud-native remote sensing workflow that builds a cloud-free, 10 m **median N
 
 Healthy plants reflect a lot of near-infrared light and absorb red light. Satellites can measure both, and a simple formula turns the two into one number called **NDVI**: close to 0 means bare ground, roughly 0.6 to 0.9 means dense, healthy vegetation.
 
-A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of north-western Croatia. I then compare greenness between forests, fields and towns, and between 2025 and the dry summer of 2022.
+A single satellite photo is often spoiled by clouds. So this project takes every Sentinel-2 photo from April to September, removes the cloudy and shadowed spots, and keeps the **typical (median) value for each 10 × 10 m square**. The result is one clean "how green is it?" map of north-western Croatia. I then compare greenness between forests, fields and towns, and between 2025 and 2022.
 
 The heavy work runs on the Copernicus servers, so the individual satellite scenes never have to be downloaded, only the finished results.
 
@@ -19,15 +19,15 @@ The heavy work runs on the Copernicus servers, so the individual satellite scene
 
 1. How green was the study area in the 2025 growing season (April to September)?
 2. How does vegetation vigour differ between forest, cropland, grassland and built-up land?
-3. How does 2025 compare with the dry summer of 2022? (In the Croatia example: only slightly.)
+3. How does 2025 differ from 2022? (In the Croatia example: only slightly.)
 
 ## Key results (for the example area in Croatia)
 
 These numbers describe the example study area that ships with the repository (`data/study_area.geojson`, north-western Croatia), 2025 growing season (April to September), 10 m pixels, 2,849 km² of valid NDVI. With your own area the notebook produces your own numbers:
 
 - **Overall:** median NDVI **0.82** (mean 0.74). Forest dominates: tree cover is **59%** of the area with median NDVI **0.88**.
-- **Land cover:** grassland 0.69, cropland **0.56**, built-up 0.36, permanent water -0.06. Cropland has the widest spread (10th to 90th percentile 0.33 to 0.72), as expected for fields in different crops and growth stages.
-- **2025 vs 2022:** the two growing seasons are close. Mean change is **+0.005**, 7.9% of pixels are greener by more than 0.1 and 9.6% less green. Cropland is the only class that clearly dropped (-0.037); forest and grassland gained slightly (+0.01 to +0.02). So the dry 2022 summer leaves no strong signal in forest here.
+- **Land cover:** grassland 0.69, cropland **0.56**, built-up 0.36, permanent water -0.06. Cropland has the widest spread of the main vegetation classes (10th to 90th percentile 0.33 to 0.72), as expected for fields in different crops and growth stages.
+- **2025 vs 2022:** the two growing seasons are close. Mean change is **+0.005**, 7.9% of pixels are greener by more than 0.1 and 9.6% less green. Cropland is the only class that clearly dropped (-0.037); forest and grassland gained slightly (+0.01 to +0.02). A six-month median is no drought test.
 
 | ![NDVI by land cover](outputs/figures/ndvi_by_landcover.png) | ![NDVI change](outputs/figures/ndvi_change.png) |
 |---|---|
@@ -67,7 +67,7 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
 | **Median, not mean** | Robust to any cloud or shadow pixels that slip through the mask. |
 | **April to September window** | A calendar-year median mixes dormant winter vegetation and snow with the growing season. |
 | **Observation count layer** | Shows where the composite rests on few cloud-free looks. |
-| **2022 comparison** | Same version of the Sentinel-2 processing, and a dry summer in much of Europe, which gives a natural contrast. |
+| **2022 comparison** | A [drought year in much of Europe](https://climate.copernicus.eu/esotc/2022/drought). Baselines 05.10 (2022) and 05.11 (2025); offset removed for both. |
 
 ## Repository layout
 
@@ -87,7 +87,7 @@ Sentinel-2 L2A (B04 red, B08 NIR, 10 m)        Sentinel-2 SCL
 1. Create a free [Copernicus Data Space](https://dataspace.copernicus.eu) account.
 2. Install and run:
    ```bash
-   pip install -r requirements.txt
+   pip install -r requirements.txt jupyter
    jupyter notebook notebooks/median_ndvi_croatia.ipynb
    ```
    or open the notebook in Colab (File > Open notebook > GitHub). Its first cell fetches the repository and installs the packages by itself. The first openEO call asks you to log in in the browser.
@@ -101,12 +101,12 @@ pytest
 
 ## Use it for your own area
 
-1. **Draw your area.** In a free tool such as [geojson.io](https://geojson.io) or QGIS, draw a polygon and save it as GeoJSON. Replace `data/study_area.geojson` with it. In Colab, upload your file into the `croatia-ndvi-sentinel2/data` folder in the file panel on the left (right-click the folder, Upload), or point `AOI_PATH` in the Parameters cell at it. It must use ordinary latitude/longitude (WGS84), which is the default in both tools, and it should contain a single feature.
+1. **Draw your area.** In a free tool such as [geojson.io](https://geojson.io) or QGIS, draw a polygon and save it as GeoJSON. Replace `data/study_area.geojson` with it. In Colab, upload your file into the `croatia-ndvi-sentinel2/data` folder in the file panel on the left (right-click the folder, Upload), or point `AOI_PATH` in the Parameters cell at it. It must use ordinary latitude/longitude (WGS84), which is the default in both tools, and it must contain a single feature.
 2. **Pick your dates.** In the notebook's **Parameters** cell, change `start` and `end`. Choose the months when plants are growing and the sky is clearest: for example April to September in Central Europe, or the dry season in the tropics, where the rainy season is mostly cloud.
 3. **Run all cells from the top.** You need a free Copernicus Data Space account. If you change the GeoJSON after running some cells, restart the session first so that every step uses the same area.
 
 Good to know:
-- Sentinel-2 data is available from 2017 onwards, so comparison years must be after that.
+- Sentinel-2 starts in mid-2015, with one satellite until mid-2017 (fewer clear views).
 - Keep the area to a few thousand km² to start. Larger areas need more processing time, and the free account has a monthly processing allowance.
 - The land-cover step uses ESA WorldCover, which is global, so it works anywhere.
 - Very cloudy regions need a longer date range to get enough clear views. The observation-count map shows if you have too few.
@@ -114,7 +114,7 @@ Good to know:
 ## Limitations
 
 - A seasonal median hides phenology, so crops with different peak months look alike. A monthly NDVI time series would separate them.
-- In the Croatia example, cloud-free observations per pixel range from 17 to 48 (median 33), with a sharp diagonal boundary, most likely where neighbouring Sentinel-2 orbits overlap. The eastern half is a little noisier.
+- In the Croatia example, cloud-free observations per pixel range from 17 to 48 (median 33), with a sharp diagonal boundary at the edge of one Sentinel-2 orbit's swath. The eastern part rests on fewer observations.
 - The SCL mask is not perfect. The observation-count layer flags where the composite is weaker.
 - WorldCover is from 2021 and does not capture later land-cover change.
 - NDVI saturates over dense canopy, which understates differences between healthy forests.
