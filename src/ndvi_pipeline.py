@@ -61,7 +61,7 @@ class CompositeConfig:
 
 
 def load_aoi(path: str | Path) -> dict:
-    """Return the first feature's geometry of a GeoJSON file as a GeoJSON dict.
+    """Return the geometry of a single-feature GeoJSON file as a GeoJSON dict.
 
     The file must be in WGS84 (EPSG:4326 / CRS84), which is what openEO expects
     for ``mask_polygon`` and what QGIS writes for GeoJSON by default.
@@ -69,9 +69,10 @@ def load_aoi(path: str | Path) -> dict:
     with open(path, encoding="utf-8") as f:
         gj = json.load(f)
     if gj.get("type") == "FeatureCollection":
-        if not gj.get("features"):
-            raise ValueError(f"{path} has no features")
-        return gj["features"][0]["geometry"]
+        features = gj.get("features") or []
+        if len(features) != 1:
+            raise ValueError(f"{path} must contain exactly one feature, found {len(features)}")
+        return features[0]["geometry"]
     if gj.get("type") == "Feature":
         return gj["geometry"]
     return gj  # bare geometry

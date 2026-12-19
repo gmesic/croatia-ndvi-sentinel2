@@ -47,6 +47,15 @@ def test_load_aoi_rejects_empty(tmp_path):
         P.load_aoi(p)
 
 
+def test_load_aoi_rejects_several_features(tmp_path):
+    g = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
+    f = {"type": "Feature", "properties": {}, "geometry": g}
+    p = tmp_path / "two.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "features": [f, f]}))
+    with pytest.raises(ValueError, match="exactly one feature"):
+        P.load_aoi(p)
+
+
 # --- analysis ----------------------------------------------------------------
 
 
